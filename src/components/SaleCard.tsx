@@ -22,19 +22,30 @@ export default function SaleCard({ cartItems, onUpdateQuantity, onRemoveItem, on
   const [isProcessing, setIsProcessing] = useState(false)
 
   const totalQuantity = cartItems.reduce((sum, item) => sum + item.quantity, 0)
-  const getSubtotal = () => {
-    if (totalQuantity === 1) return 275
-    if (totalQuantity === 2) return 500
-    if (totalQuantity >= 3) return 700
+
+  // Pricing logic
+  function getSubtotal(qty: number): number {
+    if (qty === 1) return 275
+    if (qty === 2) return 500
+    if (qty >= 3) return Math.round(((qty * 700) / 3) * 100) / 100
     return 0
   }
-  const subtotal = getSubtotal()
+  function getUnitPrice(qty: number): number {
+    if (qty === 1) return 275
+    if (qty === 2) return 250
+    if (qty >= 3) return Math.round((700/3) * 100) / 100
+    return 0
+  }
+
+  const subtotal = getSubtotal(totalQuantity)
   const discountAmount = (subtotal * discountPercentage) / 100
   const total = subtotal - discountAmount
 
   const showToast = (message: string, type: 'success' | 'error') => {
     const toast = document.createElement('div')
-    toast.className = `fixed bottom-4 right-4 p-4 rounded-lg text-white z-50 ${ type === 'success' ? 'bg-green-600' : 'bg-red-600' }`
+    toast.className = `fixed bottom-4 right-4 p-4 rounded-lg text-white z-50 ${
+      type === 'success' ? 'bg-green-600' : 'bg-red-600'
+    }`
     toast.textContent = message
     document.body.appendChild(toast)
     setTimeout(() => { document.body.removeChild(toast) }, 3000)
@@ -51,7 +62,6 @@ export default function SaleCard({ cartItems, onUpdateQuantity, onRemoveItem, on
     }
     setIsProcessing(true)
     try {
-      // Step 1: Save sale record
       const saleData: Sale = {
         customer_name: customerName.trim(),
         perfumes: cartItems.map(item => `${item.perfume.name} x${item.quantity}`),
@@ -64,18 +74,16 @@ export default function SaleCard({ cartItems, onUpdateQuantity, onRemoveItem, on
       const { error } = await supabase.from('sales').insert([saleData])
       if (error) throw error
 
-      // Step 2: Update stocks in parallel
+      // Update stocks in parallel (optional, keep if you want inventory)
       await Promise.all(cartItems.map(async (item) => {
-        const { data: stockRows } = await supabase.from('stocks').select('*').eq('perfume_name', item.perfume.name)
-        if (stockRows && stockRows.length) {
-          await supabase.from('stocks').update({ quantity: (stockRows[0].quantity - item.quantity) }).eq('id', stockRows[0].id)
+        const { data: stocks } = await supabase.from('stocks').select('*').eq('perfume_name', item.perfume.name)
+        if (stocks && stocks.length) {
+          await supabase.from('stocks').update({ quantity: stocks[0].quantity - item.quantity }).eq('id', stocks[0].id)
         }
       }))
 
       showToast('Sale processed and stock updated!', 'success')
-      setCustomerName('')
-      setDiscountPercentage(0)
-      onClearCart()
+      setCustomerName(''); setDiscountPercentage(0); onClearCart()
     } catch (error) {
       console.error('Error processing sale:', error)
       showToast('Failed to process sale', 'error')
@@ -131,7 +139,6 @@ export default function SaleCard({ cartItems, onUpdateQuantity, onRemoveItem, on
                 </div>
               ))}
             </div>
-
             <div className="border-t border-[#dbaf70] pt-3 space-y-3">
               <div className="space-y-2">
                 <p className="text-white text-sm">
@@ -140,15 +147,18 @@ export default function SaleCard({ cartItems, onUpdateQuantity, onRemoveItem, on
                 <p className="text-white text-sm">
                   Subtotal: <span className="text-[#dbaf70] font-semibold">₹{subtotal}</span>
                 </p>
+                {totalQuantity > 0 && (
+                  <p className="text-white text-xs opacity-80">
+                    Unit Price: <span className="text-[#dbaf70] font-semibold">₹{getUnitPrice(totalQuantity)}</span>
+                  </p>
+                )}
               </div>
-
               <Input
                 placeholder="Customer Name"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 className="bg-gray-900 border-[#dbaf70] text-white placeholder:text-gray-400 focus:border-[#dbaf70]"
               />
-
               <Select value={discountPercentage.toString()} onValueChange={(value) => setDiscountPercentage(Number(value))}>
                 <SelectTrigger className="bg-gray-900 border-[#dbaf70] text-white focus:border-[#dbaf70]">
                   <SelectValue placeholder="Select discount" />
@@ -161,19 +171,16 @@ export default function SaleCard({ cartItems, onUpdateQuantity, onRemoveItem, on
                   <SelectItem value="15" className="text-white hover:bg-gray-800">15% Discount</SelectItem>
                 </SelectContent>
               </Select>
-
               {discountPercentage > 0 && (
                 <p className="text-red-400 text-sm">
                   Discount: -₹{discountAmount.toFixed(2)}
                 </p>
               )}
-
               <div className="border-t border-[#dbaf70] pt-2">
                 <p className="text-[#dbaf70] text-lg font-bold">
                   Total: ₹{total.toFixed(2)}
                 </p>
               </div>
-
               <div className="flex gap-2">
                 <Button
                   onClick={handleProcessSale}
